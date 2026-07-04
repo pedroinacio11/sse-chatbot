@@ -3,7 +3,9 @@ import requests
 import streamlit as st
 
 
-BACKEND_URL = "http://localhost:8000/chat/stream"
+BASE_URL = "http://localhost:8000"
+CONVERSATIONS_URL = f"{BASE_URL}/conversations"
+CHAT_URL = f"{BASE_URL}/chat/stream"
 
 st.set_page_config(
     page_title="Chat LangGraph SSE MVP",
@@ -14,25 +16,63 @@ st.set_page_config(
 st.title("🤖 Chat LangGraph + SSE")
 st.caption("Frontend Streamlit consumindo SSE do backend FastAPI")
 
-if "conversation_id" not in st.session_state:
-    st.session_state.conversation_id = "conv-demo-001"
-
 if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+if "conversation_id" not in st.session_state:
+    st.session_state.conversation_id = None
+
+
+def create_conversation(agent_id: str, cpf: str) -> None:
+    response = requests.post(
+        CONVERSATIONS_URL,
+        json={"cpf": cpf},
+        headers={"X-Agent-Id": agent_id},
+        timeout=30,
+    )
+    response.raise_for_status()
+    st.session_state.conversation_id = response.json()["conversation_id"]
     st.session_state.messages = []
 
 
 with st.sidebar:
-    st.subheader("Configuração")
-    st.session_state.conversation_id = st.text_input(
-        "Conversation ID",
-        value=st.session_state.conversation_id,
-    )
-    cpf = st.text_input("CPF fake", value="12345678900")
+    st.subheader("Atendente (fake auth)")
+    agent_id = st.text_input("ID do atendente", value="atendente-1")
+    cpf = st.text_input("CPF do cliente", value="12345678900")
+
+    if st.button("Nova conversa"):
+        create_conversation(agent_id, cpf)
+
+    if st.session_state.conversation_id:
+        st.caption(f"conversation_id: {st.session_state.conversation_id}")
+
+    st.markdown("---")
+    st.caption("Conversas anteriores desse CPF (visão cross-atendente)")
+
+    try:
+        historico_response = requests.get(
+            CONVERSATIONS_URL,
+            params={"cpf": cpf},
+            headers={"X-Agent-Id": agent_id},
+            timeout=30,
+        )
+        historico_response.raise_for_status()
+        for conversa in historico_response.json():
+            st.caption(
+                f"{conversa['conversation_id']} — atendente {conversa['agent_id']} "
+                f"({conversa.get('status')})"
+            )
+    except requests.RequestException as exc:
+        st.caption(f"Não foi possível carregar o histórico: {exc}")
 
     st.markdown("---")
     st.caption(
         "Streamlit não usa EventSource nativo, mas consome o SSE com requests stream=True."
     )
+
+
+if st.session_state.conversation_id is None:
+    create_conversation(agent_id, cpf)
 
 
 for msg in st.session_state.messages:
@@ -62,8 +102,9 @@ if prompt:
 
         try:
             response = requests.post(
-                BACKEND_URL,
+                CHAT_URL,
                 json=payload,
+                headers={"X-Agent-Id": agent_id},
                 stream=True,
                 timeout=120,
             )
@@ -112,6 +153,10 @@ if prompt:
                     "content": answer,
                 }
             )
+
+        except requests.HTTPError as exc:
+            st.error(f"Erro ao chamar o backend ({exc.response.status_code}).")
+            st.code(exc.response.text)
 
         except requests.RequestException as exc:
             st.error("Erro ao chamar o backend.")

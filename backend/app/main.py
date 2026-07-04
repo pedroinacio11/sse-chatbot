@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.chat_controller import router as chat_router
+from app.api.conversation_controller import router as conversation_router
 
 app = FastAPI(
     title="LangGraph SSE MVP",
@@ -18,6 +19,7 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
+app.include_router(conversation_router)
 
 
 @app.get("/health")
